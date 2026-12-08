@@ -36,8 +36,53 @@ import numpy
 import sympy
 
 
-# Function which returns the unitary of a u3 gate
 def u3matrix(theta, phi, lam, global_phase, use_sympy=False):
+    r"""
+    Returns the unitary of a u3 gate.
+
+    Constructs the unitary matrix parameterized by ``theta``, ``phi``, ``lam``, and
+    ``global_phase`` using either NumPy arrays or SymPy expressions.
+
+    Parameters
+    ----------
+    theta : float, int or sympy.Expr
+        Polar rotation angle in radians.
+    phi : float, int or sympy.Expr
+        Azimuthal phase angle in radians applied to the lower-left entry.
+    lam : float, int or sympy.Expr
+        Azimuthal phase angle in radians applied to the upper-right entry.
+    global_phase : float, int or sympy.Expr
+        Global phase angle in radians multiplied across the entire matrix.
+    use_sympy : bool, optional
+        If set to True, evaluate trigonometric and exponential terms using ``sympy``
+        and store entries in an object-dtype array. The default is False, which uses
+        ``numpy`` and ``np_dtype``.
+
+    Returns
+    -------
+    numpy.ndarray
+        A 2x2 array representing the unitary matrix scaled by the global phase factor.
+
+    Examples
+    --------
+    We create a X Gate with numpy:
+
+    >>> from qrisp.simulator import unitary_management
+    >>> import numpy as np
+    >>> unitary_management.u3matrix(np.pi,0,np.pi,0)
+    array([[ 6.123234e-17+0.00000000e+00j,  1.000000e+00-1.22464680e-16j],
+       [ 1.000000e+00+0.00000000e+00j, -6.123234e-17+7.49879891e-33j]])
+
+    We create a Rz-Gate (90° rotation) with sympy
+
+    >>> from qrisp.simulator import unitary_management
+    >>> import sympy as sp
+    >>> alpha = sp.pi/2
+    >>> unitary_management.u3matrix(0,0,alpha,-alpha/2,True)
+    array([[exp(-I*pi/4), 0],
+       [0, I*exp(-I*pi/4)]], dtype=object)
+
+    """
     if not use_sympy:
         module = numpy
         I = 1j
