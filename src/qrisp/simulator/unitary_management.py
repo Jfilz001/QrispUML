@@ -36,8 +36,53 @@ import numpy
 import sympy
 
 
-# Function which returns the unitary of a u3 gate
 def u3matrix(theta, phi, lam, global_phase, use_sympy=False):
+    r"""
+    Returns the unitary of a u3 gate.
+
+    Constructs the unitary matrix parameterized by ``theta``, ``phi``, ``lam``, and
+    ``global_phase`` using either NumPy arrays or SymPy expressions.
+
+    Parameters
+    ----------
+    theta : float, int or sympy.Expr
+        Polar rotation angle in radians.
+    phi : float, int or sympy.Expr
+        Azimuthal phase angle in radians applied to the lower-left entry.
+    lam : float, int or sympy.Expr
+        Azimuthal phase angle in radians applied to the upper-right entry.
+    global_phase : float, int or sympy.Expr
+        Global phase angle in radians multiplied across the entire matrix.
+    use_sympy : bool, optional
+        If set to True, evaluate trigonometric and exponential terms using ``sympy``
+        and store entries in an object-dtype array. The default is False, which uses
+        ``numpy`` and ``np_dtype``.
+
+    Returns
+    -------
+    numpy.ndarray
+        A 2x2 array representing the unitary matrix scaled by the global phase factor.
+
+    Examples
+    --------
+    We create a X Gate with numpy:
+
+    >>> from qrisp.simulator import unitary_management
+    >>> import numpy as np
+    >>> unitary_management.u3matrix(np.pi,0,np.pi,0)
+    array([[ 6.123234e-17+0.00000000e+00j,  1.000000e+00-1.22464680e-16j],
+       [ 1.000000e+00+0.00000000e+00j, -6.123234e-17+7.49879891e-33j]])
+
+    We create a Rz-Gate (90° rotation) with sympy
+
+    >>> from qrisp.simulator import unitary_management
+    >>> import sympy as sp
+    >>> alpha = sp.pi/2
+    >>> unitary_management.u3matrix(0,0,alpha,-alpha/2,True)
+    array([[exp(-I*pi/4), 0],
+       [0, I*exp(-I*pi/4)]], dtype=object)
+
+    """
     if not use_sympy:
         module = numpy
         I = 1j
@@ -66,8 +111,51 @@ def u3matrix(theta, phi, lam, global_phase, use_sympy=False):
     return res * exp_gphase
 
 
-# Efficient function to generate the unitary of a controlled gate
+
 def controlled_unitary(controlled_gate):
+    r"""
+    Efficient function to generate the unitary of a controlled gate.
+
+    The ``controlled_gate.base_operation`` carries the ammount of qubits and
+    the unitary information. Depending on the ``controlled_gate.ctrl_state``
+    the resulting unitary matrix is built. Before the unitary is returned, it
+    is saved as an attribute to the ``controlled_gate``.
+
+    Parameters
+    ----------
+    controlled_gate : ControlledOperation
+        Controlled operation whose unitary matrix is computed. Must provide
+        ``base_operation``, ``num_qubits``, and binary string ``ctrl_state``.
+
+    Returns
+    -------
+    numpy.ndarray
+        A :math:`2^n \times 2^n` array representing the controlled unitary matrix,
+        matching the dtype of the base operation's unitary.
+
+    Examples
+    --------
+    We compute the unitary of a controlled-X (CNOT) gate:
+
+    >>> from qrisp import XGate
+    >>> from qrisp.simulator import unitary_management
+    >>> cx = XGate().control(1)
+    >>> unitary_management.controlled_unitary(cx)
+    array([[1.+0.j, 0.+0.j, 0.+0.j, 0.+0.j],
+           [0.+0.j, 1.+0.j, 0.+0.j, 0.+0.j],
+           [0.+0.j, 0.+0.j, 0.+0.j, 1.+0.j],
+           [0.+0.j, 0.+0.j, 1.+0.j, 0.+0.j]])
+
+    We can also use an inverted control state (active on ``"0"``):
+
+    >>> c0x = XGate().control(1, ctrl_state="0")
+    >>> unitary_management.controlled_unitary(c0x)
+    array([[0.+0.j, 1.+0.j, 0.+0.j, 0.+0.j],
+           [1.+0.j, 0.+0.j, 0.+0.j, 0.+0.j],
+           [0.+0.j, 0.+0.j, 1.+0.j, 0.+0.j],
+           [0.+0.j, 0.+0.j, 0.+0.j, 1.+0.j]])
+
+    """
     m = controlled_gate.base_operation.num_qubits
     try:
         temp = controlled_gate.base_operation.unitary_array
@@ -88,20 +176,53 @@ def controlled_unitary(controlled_gate):
     return res
 
 
-# Calculates the unitary of a gate embeddded into a circuit of n qubits
-# For instance consider this circuit
-# Here we have gate = CXGate(), n = 4, destination_qubits = [2,3]
-# q80_0: ─────
-
-
-# q80_1: ─────
-#        ┌───┐
-# q80_2: ┤ X ├
-#        └─┬─┘
-# q80_3: ──■──
-# This function then returns the overall unitary matrix in the form of either
-# a BiArray or a numpy array depending what is more efficient
 def calc_embedded_unitary(gate, n, destination_qubits):
+    r"""
+    Returns the unitary of a gate embedded into an :math:`n`-qubit circuit.
+
+    Computes the :math:`2^n \times 2^n` unitary matrix of ``gate`` acting on
+    ``destination_qubits`` in an ``n``-qubit system, resolving and caching the
+    gate unitary, embedding it with identities, and permuting the axes to match
+    ``destination_qubits``.
+
+    Parameters
+    ----------
+    gate : Operation
+        Quantum operation whose embedded unitary matrix is computed.
+    n : int
+        Total number of qubits in the target circuit.
+    destination_qubits : list of int
+        Ordered indices of the qubits in the ``n``-qubit circuit on which
+        ``gate`` acts.
+
+    Returns
+    -------
+    numpy.ndarray or BiArray
+        A :math:`2^n \times 2^n` unitary matrix representing ``gate`` embedded
+        in the ``n``-qubit space. Returns a ``numpy.ndarray`` when ``n < 10``,
+        and a ``BiArray`` when ``n >= 10``.
+
+    Examples
+    --------
+    We embed a Pauli-X gate on qubit 0 of a 2-qubit circuit:
+
+    >>> from qrisp import XGate
+    >>> from qrisp.simulator import unitary_management
+    >>> unitary_management.calc_embedded_unitary(XGate(), 2, [0])
+    array([[0.+0.j, 0.+0.j, 1.+0.j, 0.+0.j],
+           [0.+0.j, 0.+0.j, 0.+0.j, 1.+0.j],
+           [1.+0.j, 0.+0.j, 0.+0.j, 0.+0.j],
+           [0.+0.j, 1.+0.j, 0.+0.j, 0.+0.j]])
+
+    Embedding the same gate on qubit 1 instead:
+
+    >>> unitary_management.calc_embedded_unitary(XGate(), 2, [1])
+    array([[0.+0.j, 1.+0.j, 0.+0.j, 0.+0.j],
+           [1.+0.j, 0.+0.j, 0.+0.j, 0.+0.j],
+           [0.+0.j, 0.+0.j, 0.+0.j, 1.+0.j],
+           [0.+0.j, 0.+0.j, 1.+0.j, 0.+0.j]])
+
+    """
     # First we generate the array corresponding to
     # 1 (x) 1 (x) ... gate
     # where 1 denotes the identity mapping on a qubit,
@@ -151,11 +272,39 @@ def calc_embedded_unitary(gate, n, destination_qubits):
     return tensor_array
 
 
-# In order to generate the swaps we follow the strategy that
-# each destination qubit can be guaranteed to be puth in the correct place
-# with a single swap. Therefore, we iterate through the destination qubits and
-# successively put them in the right place
 def generate_swaps(destination_qubits, n):
+    r"""
+    Returns the index swaps needed to move trailing tensor factors to ``destination_qubits``.
+
+    Starting from ``n - len(destination_qubits)`` identity slots followed by
+    ``destination_qubits``, iteratively swaps misplaced indices into their target positions.
+
+    Parameters
+    ----------
+    destination_qubits : list of int
+        Ordered target qubit indices in the ``n``-qubit tensor.
+    n : int
+        Total number of qubits (tensor factor slots).
+
+    Returns
+    -------
+    list of tuple of int
+        Sequence of ``(i, j)`` index pairs to swap in order.
+
+    Examples
+    --------
+    We compute the swaps to place a 2-qubit gate on qubits 0 and 2 of a 4-qubit circuit:
+
+    >>> from qrisp.simulator import unitary_management
+    >>> unitary_management.generate_swaps([0, 2], 4)
+    [(2, 0), (3, 2)]
+
+    Reversing qubit order on a 3-qubit circuit:
+
+    >>> unitary_management.generate_swaps([1, 0], 3)
+    [(2, 0)]
+
+    """
     # This list represents the current state of the tensor
     # The list element represents an identity tensor
     tensor_state = (n - len(destination_qubits)) * ["id"] + list(destination_qubits)
@@ -200,6 +349,38 @@ def generate_swaps(destination_qubits, n):
 # and apply this function with i = 0, j = 1
 # we get A (x) 1 (x) 1 (x) 1
 def swap_tensor_factors(tensor, i, j):
+    r"""
+    Swaps the axis of a kroneker product (tensor product of linear mappings)
+
+    Parameters
+    ----------
+    tensor : numpy.ndarray
+        input tensor whose ith index is swapped with jth index
+    i : int
+        first index
+    j : int
+        second index
+
+    Returns
+    -------
+    numpy.ndarray
+        kroneker product with swapped axes.
+
+    Examples
+    --------
+    Swap the two tensor factors of :math:`I \otimes X` to obtain :math:`X \otimes I`:
+
+    >>> import numpy as np
+    >>> from qrisp.simulator import unitary_management
+    >>> t = unitary_management.calc_embedded_unitary(XGate(),2,[1]).reshape(2,2,2,2)
+    >>> swapped = unitary_management.swap_tensor_factors(t, 0, 1)
+    >>> swapped.reshape(4, 4)
+    array([[0., 0., 1., 0.],
+           [0., 0., 0., 1.],
+           [1., 0., 0., 0.],
+           [0., 1., 0., 0.]])
+
+    """
     n = len(tensor.shape) // 2
 
     # Note that we have to swap two axes because we are
@@ -218,7 +399,50 @@ def swap_tensor_factors(tensor, i, j):
 # However this performs alot of unnecessary multiplications
 # since the structure of this matrix is simply the unitary
 # of the gate on the diagonal 2**n/2**dim(gate) times repeated
+
+
+
 def generate_id_kron(input_tensor, n):
+    r"""
+    Embeds a :math:`k`-qubit operator ``input_tensor`` on the last :math:`k` qubits of an ``n``-qubit space.
+
+    Computes the Kronecker product :math:`I^{\otimes (n-k)} \otimes U` as a ``BiArray``
+    by taking the tensor product with a sparse :math:`(n - k)`-qubit identity and
+    reordering the axes. For a qubit-space ``n`` < 10 the user may refer to :function:`generate_id_kron_jitted`
+    as ``numpy.ndarray`` can outperform ``BiArrays```on lower scales.
+
+    Parameters
+    ----------
+    input_tensor : np.ndarray, DenseBiArray, SparseBiArray
+        Matrix :Math:`U` to be embedded. If the tensor is passed as a ``numpy.ndarray``
+        it will get converted into a ``DenseBiArray`` or ``SparseBiArray``
+    n : int
+        size of the target qubit-space
+
+    Returns
+    -------
+    DenseBiArray or SparseBiArray
+        A :math:`2^n \times 2^n` ``SparseBiArray`` or ``DenseBiArray`` representing
+        :math:`I^{\otimes (n-k)} \otimes U`.
+
+    Examples
+    --------
+    We compute the Kronecker product :math:`I^{\otimes (n-k)} \otimes U` for a 3-qubit space,
+    where :math:`U` is the X-Gate.
+
+    >>> from qrisp import XGate
+    >>> from qrisp.simulator import unitary_management
+    >>> unitary_management.generate_id_kron(XGate().get_unitary(), 3)
+    [[0.+0.j 1.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j]
+     [1.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j]
+     [0.+0.j 0.+0.j 0.+0.j 1.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j]
+     [0.+0.j 0.+0.j 1.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j]
+     [0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 1.+0.j 0.+0.j 0.+0.j]
+     [0.+0.j 0.+0.j 0.+0.j 0.+0.j 1.+0.j 0.+0.j 0.+0.j 0.+0.j]
+     [0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 1.+0.j]
+     [0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 1.+0.j 0.+0.j]]
+
+    """
     if isinstance(input_tensor, np.ndarray):
         if input_tensor.dtype == np.dtype("O"):
             input_tensor = DenseBiArray(input_tensor)
@@ -250,6 +474,14 @@ def generate_id_kron(input_tensor, n):
 
 @njit(cache=True)
 def generate_id_kron_jitted(input_tensor, n):
+    r"""
+    The equivalent of generate_id_kron for smaller qubit-spaces, supported with jit-cache.
+
+    Computes the Kronecker product :math:`I^{\otimes (n-k)} \otimes U` as a ``numpy.ndarray``
+    by creating a :math:`2^n \times 2^n` ``numpy.ndarray`` and writing the ``input_tensor`` into the
+    designated fields. For a qubit-space ``n`` < 10 the user may refer to :function:`generate_id_kron_jitted`
+    as ``numpy.ndarray`` can outperform ``BiArrays```on lower scales.
+    """
     res = np.zeros((2**n, 2**n), dtype=input_tensor.dtype)
 
     m = int(input_tensor.shape[0])
