@@ -428,7 +428,8 @@ def generate_id_kron(input_tensor, n):
     Examples
     --------
     We compute the Kronecker product :math:`I^{\otimes (n-k)} \otimes U` for a 3-qubit space,
-    where :math:`U` is the X-Gate.
+    where :math:`U` is the X-Gate. This example is made for a small qubit-space for simplicity, in reality
+    you would use this function for larger qubit-spaces.
 
     >>> from qrisp import XGate
     >>> from qrisp.simulator import unitary_management
@@ -475,12 +476,40 @@ def generate_id_kron(input_tensor, n):
 @njit(cache=True)
 def generate_id_kron_jitted(input_tensor, n):
     r"""
-    The equivalent of generate_id_kron for smaller qubit-spaces, supported with jit-cache.
+    Embeds a :math:`k`-qubit operator ``input_tensor`` on the last :math:`k` qubits of an ``n``-qubit space using Numba JIT compilation.
 
     Computes the Kronecker product :math:`I^{\otimes (n-k)} \otimes U` as a ``numpy.ndarray``
-    by creating a :math:`2^n \times 2^n` ``numpy.ndarray`` and writing the ``input_tensor`` into the
-    designated fields. For a qubit-space ``n`` < 10 the user may refer to :function:`generate_id_kron_jitted`
-    as ``numpy.ndarray`` can outperform ``BiArrays```on lower scales.
+    by allocating a :math:`2^n \times 2^n` zero array and placing ``input_tensor`` along its
+    block diagonal. For larger qubit-spaces (``n >= 10``) or object-dtype arrays, refer to
+    :func:`generate_id_kron`, as ``BiArray`` outperforms ``numpy.ndarray`` at larger scales.
+
+    Parameters
+    ----------
+    input_tensor : numpy.ndarray
+        Matrix :math:`U` of shape :math:`(2^k, 2^k)` to be embedded. Must have a
+        Numba-compatible dtype (not ``object``).
+    n : int
+        Size of the target qubit-space.
+
+    Returns
+    -------
+    numpy.ndarray
+        A :math:`2^n \times 2^n` ``numpy.ndarray`` with the same dtype as ``input_tensor``
+        representing :math:`I^{\otimes (n-k)} \otimes U`.
+
+    Examples
+    --------
+    We compute the Kronecker product :math:`I^{\otimes (n-k)} \otimes U` for a 2-qubit space,
+    where :math:`U` is the X-Gate.
+
+    >>> from qrisp import XGate
+    >>> from qrisp.simulator import unitary_management
+    >>> unitary_management.generate_id_kron_jitted(XGate().get_unitary(), 2)
+    array([[0.+0.j, 1.+0.j, 0.+0.j, 0.+0.j],
+           [1.+0.j, 0.+0.j, 0.+0.j, 0.+0.j],
+           [0.+0.j, 0.+0.j, 0.+0.j, 1.+0.j],
+           [0.+0.j, 0.+0.j, 1.+0.j, 0.+0.j]])
+
     """
     res = np.zeros((2**n, 2**n), dtype=input_tensor.dtype)
 
