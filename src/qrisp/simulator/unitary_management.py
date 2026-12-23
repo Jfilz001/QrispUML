@@ -547,6 +547,61 @@ def generate_id_kron_jitted(input_tensor, n):
 
 
 def __calc_circuit_unitary(qc):
+    r"""
+    Calculates the unitary of a ``QuantumCircuit`` ``qc`` using a divide-and-conquer strategy.
+
+    The unitary is computed recursively in an :math:`n`-qubit space, where ``n`` is the
+    number of qubits in ``qc``. Empty circuits return the :math:`2^n \times 2^n` identity
+    matrix, a single instruction is embedded with :func:`calc_embedded_unitary`, and a pair
+    of instructions acting on all ``n`` qubits is embedded and contracted into one unitary.
+    For circuits with more than two instructions — or two instructions with idle qubits — adjacent
+    pairs of instructions are merged and ``__calc_circuit_unitary`` recurses until a base case
+    is reached.
+
+    Parameters
+    ----------
+    qc : QuantumCircuit
+        The ``QuantumCircuit`` whose instructions are combined into the final unitary.
+
+    Returns
+    -------
+    BiArray or numpy.ndarray
+        A :math:`2^n \times 2^n` unitary matrix representing ``qc``. Returns a
+        ``numpy.ndarray`` for ``n < 10`` or empty circuits, and a ``BiArray`` for
+        non-empty circuits with ``n >= 10``.
+
+    Examples
+    --------
+    We generate a 3-qubit circuit with two X-gates applied to qubit 0 and qubit 2.
+    We pass this ``QuantumCircuit`` to :func:`__calc_circuit_unitary` and calculate
+    its unitary. As expected, this returns an identity matrix.
+
+    >>> from qrisp import QuantumCircuit
+    >>> from qrisp.simulator import unitary_management
+    >>> qc = QuantumCircuit(3)
+    >>> qc.x(0)
+    >>> qc.x(0)
+    >>> qc.x(2)
+    >>> qc.x(2)
+    >>> print(qc)
+           ┌───┐┌───┐
+    qb_58: ┤ X ├┤ X ├
+           └───┘└───┘
+    qb_59: ──────────
+           ┌───┐┌───┐
+    qb_60: ┤ X ├┤ X ├
+           └───┘└───┘
+    >>> unitary_management.__calc_circuit_unitary(qc)
+    array([[1.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j],
+           [0.+0.j, 1.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j],
+           [0.+0.j, 0.+0.j, 1.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j],
+           [0.+0.j, 0.+0.j, 0.+0.j, 1.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j],
+           [0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 1.+0.j, 0.+0.j, 0.+0.j, 0.+0.j],
+           [0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 1.+0.j, 0.+0.j, 0.+0.j],
+           [0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 1.+0.j, 0.+0.j],
+           [0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 0.+0.j, 1.+0.j]])
+
+    """
     n = len(qc.qubits)
 
     # If the circuit is empty, return the identity matrix
