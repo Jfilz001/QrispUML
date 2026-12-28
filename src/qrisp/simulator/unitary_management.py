@@ -23,6 +23,7 @@ import numpy as np
 from numba import njit
 
 from qrisp import ControlledOperation, fast_append
+from qrisp.circuit import Operation, QuantumCircuit
 from qrisp.simulator.bi_arrays import BiArray, DenseBiArray, SparseBiArray, tensordot
 
 np_dtype = np.complex128
@@ -36,7 +37,11 @@ import numpy
 import sympy
 
 
-def u3matrix(theta, phi, lam, global_phase, use_sympy=False):
+def u3matrix(theta: float | int | sympy.Expr,
+               phi: float | int | sympy.Expr,
+               lam: float | int | sympy.Expr,
+      global_phase: float | int | sympy.Expr,
+         use_sympy: bool=False):
     r"""
     Returns the unitary of a u3 gate.
 
@@ -112,7 +117,7 @@ def u3matrix(theta, phi, lam, global_phase, use_sympy=False):
 
 
 
-def controlled_unitary(controlled_gate):
+def controlled_unitary(controlled_gate: ControlledOperation):
     r"""
     Efficient function to generate the unitary of a controlled gate.
 
@@ -176,7 +181,7 @@ def controlled_unitary(controlled_gate):
     return res
 
 
-def calc_embedded_unitary(gate, n, destination_qubits):
+def calc_embedded_unitary(gate: Operation, n: int, destination_qubits: list[int]):
     r"""
     Returns the unitary of a gate embedded into an :math:`n`-qubit circuit.
 
@@ -272,7 +277,7 @@ def calc_embedded_unitary(gate, n, destination_qubits):
     return tensor_array
 
 
-def generate_swaps(destination_qubits, n):
+def generate_swaps(destination_qubits: list [int], n: int):
     r"""
     Returns the index swaps needed to move trailing tensor factors to ``destination_qubits``.
 
@@ -348,13 +353,13 @@ def generate_swaps(destination_qubits, n):
 # ie. if we insert tensor = 1 (x) A (x) 1 (x) 1
 # and apply this function with i = 0, j = 1
 # we get A (x) 1 (x) 1 (x) 1
-def swap_tensor_factors(tensor, i, j):
+def swap_tensor_factors(tensor: numpy.ndarray | BiArray, i: int, j: int):
     r"""
     Swaps the axis of a kroneker product (tensor product of linear mappings)
 
     Parameters
     ----------
-    tensor : numpy.ndarray
+    tensor : numpy.ndarray or BiArray
         input tensor whose ith index is swapped with jth index
     i : int
         first index
@@ -363,7 +368,7 @@ def swap_tensor_factors(tensor, i, j):
 
     Returns
     -------
-    numpy.ndarray
+    numpy.ndarray or BiArray
         kroneker product with swapped axes.
 
     Examples
@@ -402,7 +407,7 @@ def swap_tensor_factors(tensor, i, j):
 
 
 
-def generate_id_kron(input_tensor, n):
+def generate_id_kron(input_tensor: numpy.ndarray | BiArray, n: int):
     r"""
     Embeds a :math:`k`-qubit operator ``input_tensor`` on the last :math:`k` qubits of an ``n``-qubit space.
 
@@ -413,7 +418,7 @@ def generate_id_kron(input_tensor, n):
 
     Parameters
     ----------
-    input_tensor : np.ndarray, DenseBiArray, SparseBiArray
+    input_tensor : np.ndarray or BiArray
         Matrix :Math:`U` to be embedded. If the tensor is passed as a ``numpy.ndarray``
         it will get converted into a ``DenseBiArray`` or ``SparseBiArray``
     n : int
@@ -421,7 +426,7 @@ def generate_id_kron(input_tensor, n):
 
     Returns
     -------
-    DenseBiArray or SparseBiArray
+    BiArray
         A :math:`2^n \times 2^n` ``SparseBiArray`` or ``DenseBiArray`` representing
         :math:`I^{\otimes (n-k)} \otimes U`.
 
@@ -474,7 +479,7 @@ def generate_id_kron(input_tensor, n):
 
 
 @njit(cache=True)
-def generate_id_kron_jitted(input_tensor, n):
+def generate_id_kron_jitted(input_tensor: numpy.ndarray, n: int):
     r"""
     Embeds a :math:`k`-qubit operator ``input_tensor`` on the last :math:`k` qubits of an ``n``-qubit space using Numba JIT compilation.
 
@@ -546,7 +551,7 @@ def generate_id_kron_jitted(input_tensor, n):
 # gate. Applying this recursively requires only a single 2**n d matrix multiplication.
 
 
-def __calc_circuit_unitary(qc):
+def __calc_circuit_unitary(qc: QuantumCircuit):
     r"""
     Calculates the unitary of a ``QuantumCircuit`` ``qc`` using a divide-and-conquer strategy.
 
@@ -652,7 +657,7 @@ def __calc_circuit_unitary(qc):
 # The result of __calc_circuit_unitary can either be a numpy array or a BiArray.
 # This is important in order for the recursion structure to work out
 # This function is a wrapper that converts to the desired output
-def calc_circuit_unitary(qc, res_type="numpy"):
+def calc_circuit_unitary(qc: QuantumCircuit, res_type: str="numpy"):
     r"""
     Calculates the unitary matrix of a ``QuantumCircuit`` and converts it to ``res_type``.
 
