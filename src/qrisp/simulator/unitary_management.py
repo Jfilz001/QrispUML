@@ -20,6 +20,7 @@
 # -*- coding: utf-8 -*-
 
 import numpy as np
+import sympy
 from numba import njit
 
 from qrisp import ControlledOperation, fast_append
@@ -33,8 +34,7 @@ id_matrix = np.eye(2, dtype=np_dtype)
 pauli_x = np.asarray([[0, 1], [1, 0]], dtype=np_dtype)
 pauli_y = (np.asarray([[0, 0], [0, 0]], dtype=np_dtype) + 1j * np.asarray([[0, -1], [1, 0]])).astype(np_dtype)
 pauli_z = np.asarray([[1, 0], [0, -1]], dtype=np_dtype)
-import numpy
-import sympy
+
 
 
 def u3matrix(theta: float | int | sympy.Expr,
@@ -89,29 +89,20 @@ def u3matrix(theta: float | int | sympy.Expr,
 
     """
     if not use_sympy:
-        module = numpy
-        I = 1j
-        res = numpy.empty(shape=(2, 2), dtype=np_dtype)
-        exp_gphase = module.exp(I * global_phase, dtype=np_dtype)
+        module = np
+        i = 1j
+        res = np.empty(shape=(2, 2), dtype=np_dtype)
+        exp_gphase = module.exp(i * global_phase, dtype=np_dtype)
     else:
         module = sympy
-        I = sympy.I
-        res = numpy.empty(shape=(2, 2), dtype=numpy.dtype("O"))
-
-        exp_gphase = module.exp(I * global_phase)
-
-    # for par in [theta, phi, lam, global_phase]:
-    #     if isinstance(par, Expr):
-    #         res = module.zeros(shape=(2, 2), dtype="object")
-    #         import sympy as module
-
-    #
-    #         break
+        i = sympy.I
+        res = np.empty(shape=(2, 2), dtype=np.dtype("O"))
+        exp_gphase = module.exp(i * global_phase)
 
     res[0, 0] = module.cos(theta / 2)
-    res[0, 1] = -module.exp(I * lam) * module.sin(theta / 2)
-    res[1, 0] = module.exp(I * phi) * module.sin(theta / 2)
-    res[1, 1] = module.exp(I * (phi + lam)) * module.cos(theta / 2)
+    res[0, 1] = -module.exp(i * lam) * module.sin(theta / 2)
+    res[1, 0] = module.exp(i * phi) * module.sin(theta / 2)
+    res[1, 1] = module.exp(i * (phi + lam)) * module.cos(theta / 2)
 
     return res * exp_gphase
 
@@ -165,7 +156,8 @@ def controlled_unitary(controlled_gate: ControlledOperation):
     try:
         temp = controlled_gate.base_operation.unitary_array
     except AttributeError:
-        temp = controlled_gate.base_operation.unitary_array = controlled_gate.base_operation.get_unitary()
+        controlled_gate.base_operation.unitary_array = controlled_gate.base_operation.get_unitary()
+        temp = controlled_gate.base_operation.unitary_array
 
     n = controlled_gate.num_qubits
     res = np.eye(2**n, dtype=temp.dtype)
@@ -353,7 +345,7 @@ def generate_swaps(destination_qubits: list [int], n: int):
 # ie. if we insert tensor = 1 (x) A (x) 1 (x) 1
 # and apply this function with i = 0, j = 1
 # we get A (x) 1 (x) 1 (x) 1
-def swap_tensor_factors(tensor: numpy.ndarray | BiArray, i: int, j: int):
+def swap_tensor_factors(tensor: np.ndarray | BiArray, i: int, j: int):
     r"""
     Swaps the axis of a kroneker product (tensor product of linear mappings)
 
@@ -407,7 +399,7 @@ def swap_tensor_factors(tensor: numpy.ndarray | BiArray, i: int, j: int):
 
 
 
-def generate_id_kron(input_tensor: numpy.ndarray | BiArray, n: int):
+def generate_id_kron(input_tensor: np.ndarray | BiArray, n: int):
     r"""
     Embeds a :math:`k`-qubit operator ``input_tensor`` on the last :math:`k` qubits of an ``n``-qubit space.
 
@@ -479,7 +471,7 @@ def generate_id_kron(input_tensor: numpy.ndarray | BiArray, n: int):
 
 
 @njit(cache=True)
-def generate_id_kron_jitted(input_tensor: numpy.ndarray, n: int):
+def generate_id_kron_jitted(input_tensor: np.ndarray, n: int):
     r"""
     Embeds a :math:`k`-qubit operator ``input_tensor`` on the last :math:`k` qubits of an ``n``-qubit space using Numba JIT compilation.
 
