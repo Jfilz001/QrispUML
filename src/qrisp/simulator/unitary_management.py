@@ -653,6 +653,66 @@ def __calc_circuit_unitary(qc):
 # This is important in order for the recursion structure to work out
 # This function is a wrapper that converts to the desired output
 def calc_circuit_unitary(qc, res_type="numpy"):
+    r"""
+    Calculates the unitary matrix of a ``QuantumCircuit`` and converts it to ``res_type``.
+
+    Wraps :func:`__calc_circuit_unitary` in a ``fast_append`` context and converts the
+    returned ``numpy.ndarray`` or ``BiArray`` to the requested output format:
+    ``"numpy"`` returns a ``numpy.ndarray`` (converting ``BiArray`` via
+    ``.to_array()``), while ``"bi_array"`` returns a ``BiArray`` (wrapping
+    ``numpy.ndarray`` in a ``DenseBiArray``).
+
+    Parameters
+    ----------
+    qc : QuantumCircuit
+        The ``QuantumCircuit`` whose instructions are combined into the final unitary.
+    res_type : str, optional
+        Desired array type of the result: ``"numpy"`` or ``"bi_array"``.
+        The default is ``"numpy"``.
+
+    Returns
+    -------
+    numpy.ndarray or BiArray
+        A :math:`2^n \times 2^n` unitary matrix representing ``qc`` in the format
+        specified by ``res_type``.
+
+    Raises
+    ------
+    Exception
+        If ``res_type`` is neither ``"numpy"`` nor ``"bi_array"``.
+
+    Examples
+    --------
+    We generate a 3-qubit circuit with two X-gates applied to qubit 0 and qubit 2.
+    Passing this ``QuantumCircuit`` to :func:`calc_circuit_unitary` returns the
+    identity matrix; setting ``res_type="bi_array"`` returns it as a ``BiArray``:
+
+    >>> from qrisp import QuantumCircuit
+    >>> from qrisp.simulator import unitary_management
+    >>> qc = QuantumCircuit(3)
+    >>> qc.x(0)
+    >>> qc.x(0)
+    >>> qc.x(2)
+    >>> qc.x(2)
+    >>> print(qc)
+           ┌───┐┌───┐
+    qb_58: ┤ X ├┤ X ├
+           └───┘└───┘
+    qb_59: ──────────
+           ┌───┐┌───┐
+    qb_60: ┤ X ├┤ X ├
+           └───┘└───┘
+    >>> unitary_management.calc_circuit_unitary(qc, "bi_array")
+    [[1.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j]
+     [0.+0.j 1.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j]
+     [0.+0.j 0.+0.j 1.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j]
+     [0.+0.j 0.+0.j 0.+0.j 1.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j]
+     [0.+0.j 0.+0.j 0.+0.j 0.+0.j 1.+0.j 0.+0.j 0.+0.j 0.+0.j]
+     [0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 1.+0.j 0.+0.j 0.+0.j]
+     [0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 1.+0.j 0.+0.j]
+     [0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 0.+0.j 1.+0.j]]
+
+    """
     with fast_append():
         res = __calc_circuit_unitary(qc)
 
