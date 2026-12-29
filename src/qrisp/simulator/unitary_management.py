@@ -154,28 +154,42 @@ def controlled_unitary(controlled_gate: ControlledOperation) -> np.ndarray:
            [0.+0.j, 0.+0.j, 0.+0.j, 1.+0.j]])
 
     """
-    m = controlled_gate.base_operation.num_qubits
+    base_op_num_qubits = controlled_gate.base_operation.num_qubits
     try:
-        temp = controlled_gate.base_operation.unitary_array
+        base_op_unitary_array = controlled_gate.base_operation.unitary_array
     except AttributeError:
         controlled_gate.base_operation.unitary_array = controlled_gate.base_operation.get_unitary()
-        temp = controlled_gate.base_operation.unitary_array
+        base_op_unitary_array = controlled_gate.base_operation.unitary_array
 
-    n = controlled_gate.num_qubits
-    res = np.eye(2**n, dtype=temp.dtype)
+    controlled_gate_num_qubits = controlled_gate.num_qubits
+    res = np.eye(2**controlled_gate_num_qubits, dtype=base_op_unitary_array.dtype)
     control_state = int(controlled_gate.ctrl_state, 2)
 
     res[
-        (control_state) * (2**m) : (control_state + 1) * (2**m),
-        (control_state) * (2**m) : (control_state + 1) * (2**m),
-    ] = temp
+        (control_state) * (2**base_op_num_qubits) : (control_state + 1) * (2**base_op_num_qubits),
+        (control_state) * (2**base_op_num_qubits) : (control_state + 1) * (2**base_op_num_qubits),
+    ] = base_op_unitary_array
 
     controlled_gate.unitary = res
 
     return res
 
+def _get_gate_unitary(gate: Operation) -> np.ndarray | BiArray:
+    """Helper function to resolve and cache the unembedded unitary matrix of ``gate``."""
+    if isinstance(gate, ControlledOperation):
+        return controlled_unitary(gate)
 
-def calc_embedded_unitary(gate: Operation, n: int, destination_qubits: list[int]) -> np.ndarray | BiArray:
+    if gate.definition is not None:
+        gate.unitary = __calc_circuit_unitary(gate.definition)
+        return gate.unitary
+
+    return gate.get_unitary()
+
+def calc_embedded_unitary(
+    gate: Operation,
+    n: int,
+    destination_qubits: list[int]
+) -> np.ndarray | BiArray:
     r"""
     Returns the unitary of a gate embedded into an :math:`n`-qubit circuit.
 
@@ -222,27 +236,13 @@ def calc_embedded_unitary(gate: Operation, n: int, destination_qubits: list[int]
            [0.+0.j, 0.+0.j, 1.+0.j, 0.+0.j]])
 
     """
-    # First we generate the array corresponding to
-    # 1 (x) 1 (x) ... gate
-    # where 1 denotes the identity mapping on a qubit,
-    # (x) the tensor product,
-    # and gate the gate unitary
-
     # In principle, we could use the numpy function np.kron
     # tensor_array = np.kron(np.eye(2**(n-m)), gate.get_unitary())
 
     # However, this performs alot of unnecessary multiplications since the structure of
     # this matrix is simply the unitary of the gate on the diagonal 2**n/2**dim(gate)
     # times repeated
-    if isinstance(gate, ControlledOperation):
-        gate_array = controlled_unitary(gate)
-        gate.unitary = gate_array
-
-    elif gate.definition is not None:
-        gate_array = __calc_circuit_unitary(gate.definition)
-        gate.unitary = gate_array
-    else:
-        gate_array = gate.get_unitary()
+    gate_array = _get_gate_unitary(gate)
 
     # Numpy arrays are only fast on a low scale than BiArrays. Therefore,  we generate
     # a Numpy Arrays
@@ -251,18 +251,15 @@ def calc_embedded_unitary(gate: Operation, n: int, destination_qubits: list[int]
     else:
         tensor_array = generate_id_kron(gate_array, n)
 
-    # Reshape into an 2n-dimensional array where each axis represents an
-    # index of the tensor factors
+    # each axis represents anindex of the tensor factors
     tensor_array = tensor_array.reshape(n * [2, 2])
 
-    # #Generate the nec<essary swaps to put the destination qubits at the right place
+    # Generate the necessary swaps to put the destination qubits at the right place
     swaps = generate_swaps(destination_qubits, n)
 
-    # Perform swaps
     for swap in swaps:
         tensor_array = swap_tensor_factors(tensor_array, *swap)
 
-    # Shape back into the 2**n x 2**n matrix
     tensor_array = tensor_array.reshape([1 << n, 1 << n])
 
     if tensor_array.dtype == np.dtype("O") and n < bi_array_threshold:
@@ -270,6 +267,12 @@ def calc_embedded_unitary(gate: Operation, n: int, destination_qubits: list[int]
 
     return tensor_array
 
+def _check_if_reached(tensor_state):
+    """Helper function to check if the tensor state reached its desired state"""
+    for i, state in enumerate(tensor_state):
+        if state not in ("id", i):
+            return False
+    return True
 
 def generate_swaps(destination_qubits: list[int], n: int) -> list[tuple[int, int]]:
     r"""
@@ -309,16 +312,8 @@ def generate_swaps(destination_qubits: list[int], n: int) -> list[tuple[int, int
     tensor_state = (n - len(destination_qubits)) * ["id"] + list(destination_qubits)
     swaps = []
 
-    # Function to check if the tensor state reached its desired state
-    def check_if_reached(tensor_state):
-        for i in range(len(tensor_state)):
-            if tensor_state[i] != "id":
-                if tensor_state[i] != i:
-                    return False
-        return True
-
     # Repat until the tensor reached its final state
-    while not check_if_reached(tensor_state):
+    while not _check_if_reached(tensor_state):
         # Iterate through the tensor state and find a qubit which is not
         # in the correct position.
         for i in range(len(tensor_state)):
@@ -342,11 +337,6 @@ def generate_swaps(destination_qubits: list[int], n: int) -> list[tuple[int, int
 
     return list(swaps)
 
-
-# Swaps the axis of a kroneker product (tensor product of linear mappings)
-# ie. if we insert tensor = 1 (x) A (x) 1 (x) 1
-# and apply this function with i = 0, j = 1
-# we get A (x) 1 (x) 1 (x) 1
 def swap_tensor_factors(tensor: np.ndarray | BiArray, i: int, j: int) -> np.ndarray | BiArray:
     r"""
     Swaps the axis of a kroneker product (tensor product of linear mappings)
@@ -370,6 +360,7 @@ def swap_tensor_factors(tensor: np.ndarray | BiArray, i: int, j: int) -> np.ndar
     Swap the two tensor factors of :math:`I \otimes X` to obtain :math:`X \otimes I`:
 
     >>> import numpy as np
+    >>> from qrisp import XGate
     >>> from qrisp.simulator import unitary_management
     >>> t = unitary_management.calc_embedded_unitary(XGate(),2,[1]).reshape(2,2,2,2)
     >>> swapped = unitary_management.swap_tensor_factors(t, 0, 1)
@@ -390,17 +381,6 @@ def swap_tensor_factors(tensor: np.ndarray | BiArray, i: int, j: int) -> np.ndar
 
     return tensor
 
-
-# In principle we could use the numpy function np.kron
-# tensor_array = np.kron(np.eye(2**(n-m)), gate.get_unitary())
-
-
-# However this performs alot of unnecessary multiplications
-# since the structure of this matrix is simply the unitary
-# of the gate on the diagonal 2**n/2**dim(gate) times repeated
-
-
-
 def generate_id_kron(input_tensor: np.ndarray | BiArray, n: int) -> BiArray:
     r"""
     Embeds a :math:`k`-qubit operator ``input_tensor`` on the last :math:`k` qubits of an ``n``-qubit space.
@@ -408,12 +388,12 @@ def generate_id_kron(input_tensor: np.ndarray | BiArray, n: int) -> BiArray:
     Computes the Kronecker product :math:`I^{\otimes (n-k)} \otimes U` as a ``BiArray``
     by taking the tensor product with a sparse :math:`(n - k)`-qubit identity and
     reordering the axes. For a qubit-space ``n < bi_array_threshold`` the user may refer to
-    :function:`generate_id_kron_jitted`` as ``numpy.ndarray`` can outperform ``BiArrays```on lower scales.
+    :func:`generate_id_kron_jitted`` as ``numpy.ndarray`` can outperform ``BiArrays```on lower scales.
 
     Parameters
     ----------
     input_tensor : np.ndarray or BiArray
-        Matrix :Math:`U` to be embedded. If the tensor is passed as a ``numpy.ndarray``
+        Matrix :math:`U` to be embedded. If the tensor is passed as a ``numpy.ndarray``
         it will get converted into a ``DenseBiArray`` or ``SparseBiArray``
     n : int
         size of the target qubit-space
@@ -518,33 +498,6 @@ def generate_id_kron_jitted(input_tensor: np.ndarray, n: int) -> np.ndarray:
 
     return res
 
-
-# This functions calculates the unitary of a given circuit
-
-# The idea to make this more efficient is that not all matrix multiplication have to be
-# perforned in the 2**n dimensional basis
-
-# For instance in this circuit:
-
-#      ┌───┐
-# q_0: ┤ X ├──■──
-#      └───┘┌─┴─┐
-# q_1: ─────┤ X ├
-#           └───┘
-# q_2: ──────────
-
-# q_3: ──────────
-
-# We can calculate the unitary on the first two qubits on the 4 d basis
-# and then embedd this unitary into the 2**4 = 16d basis
-
-
-# In order to harness the effciency gain we use a divide and conquer strategy:
-# We merge the instruction of the circuit into pairs of elementary gates, calculate
-# this unitary and the again merge this unitary with the neighbouring pair of elementary
-# gate. Applying this recursively requires only a single 2**n d matrix multiplication.
-
-
 def __calc_circuit_unitary(qc: QuantumCircuit) -> np.ndarray | BiArray:
     r"""
     Calculates the unitary of a ``QuantumCircuit`` ``qc`` using a divide-and-conquer strategy.
@@ -647,10 +600,6 @@ def __calc_circuit_unitary(qc: QuantumCircuit) -> np.ndarray | BiArray:
 
     return res
 
-
-# The result of __calc_circuit_unitary can either be a numpy array or a BiArray.
-# This is important in order for the recursion structure to work out
-# This function is a wrapper that converts to the desired output
 def calc_circuit_unitary(qc: QuantumCircuit, res_type: str = "numpy") -> np.ndarray | BiArray:
     r"""
     Calculates the unitary matrix of a ``QuantumCircuit`` and converts it to ``res_type``.
