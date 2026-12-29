@@ -32,16 +32,18 @@ np_dtype = np.complex128
 id_matrix = np.eye(2, dtype=np_dtype)
 
 pauli_x = np.asarray([[0, 1], [1, 0]], dtype=np_dtype)
-pauli_y = (np.asarray([[0, 0], [0, 0]], dtype=np_dtype) + 1j * np.asarray([[0, -1], [1, 0]])).astype(np_dtype)
+pauli_y = np.asarray([[0, -1j], [1j, 0]], dtype=np_dtype)
 pauli_z = np.asarray([[1, 0], [0, -1]], dtype=np_dtype)
 
+bi_array_threshold = 10
 
-
-def u3matrix(theta: float | int | sympy.Expr,
-               phi: float | int | sympy.Expr,
-               lam: float | int | sympy.Expr,
-      global_phase: float | int | sympy.Expr,
-         use_sympy: bool=False):
+def u3matrix(
+    theta: float | int | sympy.Expr,
+    phi: float | int | sympy.Expr,
+    lam: float | int | sympy.Expr,
+    global_phase: float | int | sympy.Expr,
+    use_sympy: bool = False,
+) -> np.ndarray:
     r"""
     Returns the unitary of a u3 gate.
 
@@ -108,7 +110,7 @@ def u3matrix(theta: float | int | sympy.Expr,
 
 
 
-def controlled_unitary(controlled_gate: ControlledOperation):
+def controlled_unitary(controlled_gate: ControlledOperation) -> np.ndarray:
     r"""
     Efficient function to generate the unitary of a controlled gate.
 
@@ -173,7 +175,7 @@ def controlled_unitary(controlled_gate: ControlledOperation):
     return res
 
 
-def calc_embedded_unitary(gate: Operation, n: int, destination_qubits: list[int]):
+def calc_embedded_unitary(gate: Operation, n: int, destination_qubits: list[int]) -> np.ndarray | BiArray:
     r"""
     Returns the unitary of a gate embedded into an :math:`n`-qubit circuit.
 
@@ -196,8 +198,8 @@ def calc_embedded_unitary(gate: Operation, n: int, destination_qubits: list[int]
     -------
     numpy.ndarray or BiArray
         A :math:`2^n \times 2^n` unitary matrix representing ``gate`` embedded
-        in the ``n``-qubit space. Returns a ``numpy.ndarray`` when ``n < 10``,
-        and a ``BiArray`` when ``n >= 10``.
+        in the ``n``-qubit space. Returns a ``numpy.ndarray`` when ``n < bi_array_threshold``,
+        and a ``BiArray`` when ``n >= bi_array_threshold``.
 
     Examples
     --------
@@ -244,7 +246,7 @@ def calc_embedded_unitary(gate: Operation, n: int, destination_qubits: list[int]
 
     # Numpy arrays are only fast on a low scale than BiArrays. Therefore,  we generate
     # a Numpy Arrays
-    if n < 10 and not gate_array.dtype == np.dtype("O"):
+    if n < bi_array_threshold and gate_array.dtype != np.dtype("O"):
         tensor_array = generate_id_kron_jitted(gate_array, n)
     else:
         tensor_array = generate_id_kron(gate_array, n)
@@ -263,13 +265,13 @@ def calc_embedded_unitary(gate: Operation, n: int, destination_qubits: list[int]
     # Shape back into the 2**n x 2**n matrix
     tensor_array = tensor_array.reshape([1 << n, 1 << n])
 
-    if tensor_array.dtype == np.dtype("O") and n < 10:
+    if tensor_array.dtype == np.dtype("O") and n < bi_array_threshold:
         tensor_array = tensor_array.to_array()
 
     return tensor_array
 
 
-def generate_swaps(destination_qubits: list [int], n: int):
+def generate_swaps(destination_qubits: list[int], n: int) -> list[tuple[int, int]]:
     r"""
     Returns the index swaps needed to move trailing tensor factors to ``destination_qubits``.
 
@@ -345,7 +347,7 @@ def generate_swaps(destination_qubits: list [int], n: int):
 # ie. if we insert tensor = 1 (x) A (x) 1 (x) 1
 # and apply this function with i = 0, j = 1
 # we get A (x) 1 (x) 1 (x) 1
-def swap_tensor_factors(tensor: np.ndarray | BiArray, i: int, j: int):
+def swap_tensor_factors(tensor: np.ndarray | BiArray, i: int, j: int) -> np.ndarray | BiArray:
     r"""
     Swaps the axis of a kroneker product (tensor product of linear mappings)
 
@@ -399,14 +401,14 @@ def swap_tensor_factors(tensor: np.ndarray | BiArray, i: int, j: int):
 
 
 
-def generate_id_kron(input_tensor: np.ndarray | BiArray, n: int):
+def generate_id_kron(input_tensor: np.ndarray | BiArray, n: int) -> BiArray:
     r"""
     Embeds a :math:`k`-qubit operator ``input_tensor`` on the last :math:`k` qubits of an ``n``-qubit space.
 
     Computes the Kronecker product :math:`I^{\otimes (n-k)} \otimes U` as a ``BiArray``
     by taking the tensor product with a sparse :math:`(n - k)`-qubit identity and
-    reordering the axes. For a qubit-space ``n`` < 10 the user may refer to :function:`generate_id_kron_jitted`
-    as ``numpy.ndarray`` can outperform ``BiArrays```on lower scales.
+    reordering the axes. For a qubit-space ``n < bi_array_threshold`` the user may refer to
+    :function:`generate_id_kron_jitted`` as ``numpy.ndarray`` can outperform ``BiArrays```on lower scales.
 
     Parameters
     ----------
@@ -471,13 +473,13 @@ def generate_id_kron(input_tensor: np.ndarray | BiArray, n: int):
 
 
 @njit(cache=True)
-def generate_id_kron_jitted(input_tensor: np.ndarray, n: int):
+def generate_id_kron_jitted(input_tensor: np.ndarray, n: int) -> np.ndarray:
     r"""
     Embeds a :math:`k`-qubit operator ``input_tensor`` on the last :math:`k` qubits of an ``n``-qubit space using Numba JIT compilation.
 
     Computes the Kronecker product :math:`I^{\otimes (n-k)} \otimes U` as a ``numpy.ndarray``
     by allocating a :math:`2^n \times 2^n` zero array and placing ``input_tensor`` along its
-    block diagonal. For larger qubit-spaces (``n >= 10``) or object-dtype arrays, refer to
+    block diagonal. For larger qubit-spaces (``n >= bi_array_threshold``) or object-dtype arrays, refer to
     :func:`generate_id_kron`, as ``BiArray`` outperforms ``numpy.ndarray`` at larger scales.
 
     Parameters
@@ -543,7 +545,7 @@ def generate_id_kron_jitted(input_tensor: np.ndarray, n: int):
 # gate. Applying this recursively requires only a single 2**n d matrix multiplication.
 
 
-def __calc_circuit_unitary(qc: QuantumCircuit):
+def __calc_circuit_unitary(qc: QuantumCircuit) -> np.ndarray | BiArray:
     r"""
     Calculates the unitary of a ``QuantumCircuit`` ``qc`` using a divide-and-conquer strategy.
 
@@ -564,8 +566,8 @@ def __calc_circuit_unitary(qc: QuantumCircuit):
     -------
     BiArray or numpy.ndarray
         A :math:`2^n \times 2^n` unitary matrix representing ``qc``. Returns a
-        ``numpy.ndarray`` for ``n < 10`` or empty circuits, and a ``BiArray`` for
-        non-empty circuits with ``n >= 10``.
+        ``numpy.ndarray`` for ``n < bi_array_threshold`` or empty circuits, and a ``BiArray`` for
+        non-empty circuits with ``n >= bi_array_threshold``.
 
     Examples
     --------
@@ -649,7 +651,7 @@ def __calc_circuit_unitary(qc: QuantumCircuit):
 # The result of __calc_circuit_unitary can either be a numpy array or a BiArray.
 # This is important in order for the recursion structure to work out
 # This function is a wrapper that converts to the desired output
-def calc_circuit_unitary(qc: QuantumCircuit, res_type: str="numpy"):
+def calc_circuit_unitary(qc: QuantumCircuit, res_type: str = "numpy") -> np.ndarray | BiArray:
     r"""
     Calculates the unitary matrix of a ``QuantumCircuit`` and converts it to ``res_type``.
 
